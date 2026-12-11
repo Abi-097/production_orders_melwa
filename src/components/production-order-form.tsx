@@ -6,12 +6,13 @@ import { useRouter } from "next/navigation";
 import { DEPARTMENTS, DEPARTMENT_NAMES } from "@/lib/departments";
 import { formatDuration, formatTotalDowntime, minutesBetween } from "@/lib/time";
 import {
-  BLADE_TYPES, MACHINE_LINES, PRODUCTS, SAW_LINES, SHIFTS,
-  emptyProductionOrder, newDelayRow,
+  BLADE_TYPES, MACHINE_LINES, MAX_SIZES, PRODUCTS, SAW_LINES, SHIFTS, SHIFT_IN_CHARGE,
+  emptyDamageCol, emptyProdCol, emptyProductionOrder, newDelayRow, numberOnly,
   type DamageColumn, type DelayRow, type ProductionColumn,
   type ProductionOrderData, type ProductionOrderRecord,
 } from "@/lib/types";
 import { deleteProductionOrderAction, saveProductionOrderAction } from "@/lib/server/actions";
+import { ProductionOrderPrint } from "./production-order-print";
 
 const CUSTOM = "__custom__";
 
@@ -28,6 +29,13 @@ export function ProductionOrderForm({ record, canWrite, submitter }: Props) {
     if (!record) return base;
     const d = { ...base, ...record.data, saw: { ...base.saw, ...record.data.saw } };
     if (!d.delays?.length) d.delays = [newDelayRow()];
+    // same number of production + damage columns; thickness/length stored as plain numbers
+    const n = Math.max(d.production?.length ?? 0, d.damage?.length ?? 0, 1);
+    d.production = Array.from({ length: n }, (_, i) => {
+      const c = { ...emptyProdCol(), ...d.production?.[i] };
+      return { ...c, thickness: numberOnly(c.thickness), length: numberOnly(c.length) };
+    });
+    d.damage = Array.from({ length: n }, (_, i) => ({ ...emptyDamageCol(), ...d.damage?.[i] }));
     return d;
   });
   const [customRows, setCustomRows] = useState<Set<string>>(() => {
@@ -51,19 +59,24 @@ export function ProductionOrderForm({ record, canWrite, submitter }: Props) {
   const set = <K extends keyof ProductionOrderData>(key: K, value: ProductionOrderData[K]) =>
     setData((d) => ({ ...d, [key]: value }));
 
-  const setProd = (i: 0 | 1, key: keyof ProductionColumn, value: string) =>
-    setData((d) => {
-      const production = [...d.production] as ProductionOrderData["production"];
-      production[i] = { ...production[i], [key]: value };
-      return { ...d, production };
-    });
+  const setProd = (i: number, key: keyof ProductionColumn, value: string) =>
+    setData((d) => ({ ...d, production: d.production.map((c, j) => (j === i ? { ...c, [key]: value } : c)) }));
 
-  const setDamage = (i: 0 | 1, key: keyof DamageColumn, value: string) =>
-    setData((d) => {
-      const damage = [...d.damage] as ProductionOrderData["damage"];
-      damage[i] = { ...damage[i], [key]: value };
-      return { ...d, damage };
-    });
+  const setDamage = (i: number, key: keyof DamageColumn, value: string) =>
+    setData((d) => ({ ...d, damage: d.damage.map((c, j) => (j === i ? { ...c, [key]: value } : c)) }));
+
+  const addSize = () =>
+    setData((d) => ({ ...d, production: [...d.production, emptyProdCol()], damage: [...d.damage, emptyDamageCol()] }));
+
+  const removeSize = (i: number) => {
+    const name = data.production[i].sizeHeader || `size ${i + 1}`;
+    if (!confirm(`Remove the "${name}" column from Production and Damage details?`)) return;
+    setData((d) => ({
+      ...d,
+      production: d.production.filter((_, j) => j !== i),
+      damage: d.damage.filter((_, j) => j !== i),
+    }));
+  };
 
   const setSaw = (key: keyof ProductionOrderData["saw"], value: string) =>
     setData((d) => ({ ...d, saw: { ...d.saw, [key]: value } }));
@@ -201,6 +214,10 @@ export function ProductionOrderForm({ record, canWrite, submitter }: Props) {
     );
 
   // ---------------------------------------------------------------- render
+  const sizeCount = data.production.length;
+  const wide = sizeCount > 2; // more than 2 sizes: let the tables scroll sideways on phones
+  const labelPct = sizeCount <= 2 ? 29 : Math.max(16, 29 - (sizeCount - 2) * 4);
+
   return (
     <div className="space-y-4">
       {/* toolbar */}
@@ -232,7 +249,7 @@ export function ProductionOrderForm({ record, canWrite, submitter }: Props) {
       )}
 
       {/* ============================ report sheet ============================ */}
-      <div className="print-sheet mx-auto max-w-[900px] rounded-xl border border-slate-200 bg-white px-3 py-5 text-[13px] text-slate-900 shadow-sm sm:px-8 sm:py-8">
+      <div className="mx-auto max-w-[900px] print:hidden rounded-xl border border-slate-200 bg-white px-3 py-5 text-[13px] text-slate-900 shadow-sm sm:px-8 sm:py-8">
         <h1 className="mb-4 text-center text-lg font-bold tracking-wide sm:mb-6 sm:text-2xl">MASTER PRODUCTION REPORT R06</h1>
 
         {/* header */}
@@ -270,76 +287,94 @@ export function ProductionOrderForm({ record, canWrite, submitter }: Props) {
           </div>
         </div>
 
-        {/* production details */}
-        <table className={`${tableCls} mt-3`}>
-          <colgroup>
-            <col className="w-[29%]" />
-            <col className="w-[17.75%]" /><col className="w-[17.75%]" />
-            <col className="w-[17.75%]" /><col className="w-[17.75%]" />
-          </colgroup>
-          <thead>
-            <tr><th colSpan={5} className={titleCls}>PRODUCTION DETAILS</th></tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td className={labelCls}>Parameters</td>
-              {([0, 1] as const).map((i) => (
-                <td key={i} colSpan={2} className={cellCls}>
-                  <CellInput value={data.production[i].sizeHeader} onChange={(v) => setProd(i, "sizeHeader", v)} disabled={ro} bold placeholder={i === 0 ? "Size 1" : "Size 2"} />
-                </td>
-              ))}
-            </tr>
-            <tr>
-              <td className={labelCls}>Thickness &amp; Length</td>
-              {([0, 1] as const).flatMap((i) => [
-                <td key={`t${i}`} className={cellCls}><CellInput value={data.production[i].thickness} onChange={(v) => setProd(i, "thickness", v)} disabled={ro} mono /></td>,
-                <td key={`l${i}`} className={cellCls}><CellInput value={data.production[i].length} onChange={(v) => setProd(i, "length", v)} disabled={ro} mono /></td>,
-              ])}
-            </tr>
-            <tr>
-              <td className={labelCls}>No. of Bundles &amp; Bars</td>
-              {([0, 1] as const).flatMap((i) => [
-                <td key={`bu${i}`} className={cellCls}><CellInput value={data.production[i].bundles} onChange={(v) => setProd(i, "bundles", v)} disabled={ro} mono /></td>,
-                <td key={`ba${i}`} className={cellCls}><CellInput value={data.production[i].bars} onChange={(v) => setProd(i, "bars", v)} disabled={ro} mono /></td>,
-              ])}
-            </tr>
-            <tr>
-              <td className={labelCls}>Loose Bars</td>
-              {([0, 1] as const).map((i) => (
-                <td key={i} colSpan={2} className={cellCls}><CellInput value={data.production[i].looseBars} onChange={(v) => setProd(i, "looseBars", v)} disabled={ro} mono /></td>
-              ))}
-            </tr>
-            <tr>
-              <td className={labelCls}>RM Consumption (No. of Coils)</td>
-              {([0, 1] as const).map((i) => (
-                <td key={i} colSpan={2} className={cellCls}><CellInput value={data.production[i].coils} onChange={(v) => setProd(i, "coils", v)} disabled={ro} mono /></td>
-              ))}
-            </tr>
-          </tbody>
-        </table>
-
-        {/* damage details */}
-        <table className={`${tableCls} mt-3`}>
-          <colgroup><col className="w-[25%]" /><col className="w-[37.5%]" /><col className="w-[37.5%]" /></colgroup>
-          <thead>
-            <tr><th colSpan={3} className={titleCls}>DAMAGE DETAILS</th></tr>
-          </thead>
-          <tbody>
-            {([
-              ["Welded Bars", "weldedBars"],
-              ["Scrap Bars", "scrapBars"],
-              ["Print Issue / Zn Issue", "printZnIssue"],
-              ["Black Patch / White Patch", "blackWhitePatch"],
-            ] as [string, keyof DamageColumn][]).map(([label, key]) => (
-              <tr key={key}>
-                <td className={labelCls}>{label}</td>
-                {([0, 1] as const).map((i) => (
-                  <td key={i} className={cellCls}><CellInput value={data.damage[i][key]} onChange={(v) => setDamage(i, key, v)} disabled={ro} mono /></td>
+        {/* production details — one pair of columns per size */}
+        <div className="mt-3 overflow-x-auto">
+          <table className={tableCls} style={wide ? { minWidth: 110 + sizeCount * 150 } : undefined}>
+            <colgroup>
+              <col style={{ width: `${labelPct}%` }} />
+              {data.production.flatMap((_, i) => [<col key={`a${i}`} />, <col key={`b${i}`} />])}
+            </colgroup>
+            <thead>
+              <tr><th colSpan={1 + 2 * sizeCount} className={titleCls}>PRODUCTION DETAILS</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td className={labelCls}>Parameters</td>
+                {data.production.map((c, i) => (
+                  <td key={i} colSpan={2} className={cellCls}>
+                    <div className="flex items-center">
+                      <CellInput value={c.sizeHeader} onChange={(v) => setProd(i, "sizeHeader", v)} disabled={ro} bold placeholder={`Size ${i + 1}`} />
+                      {!ro && sizeCount > 1 && (
+                        <button type="button" title="Remove this size" aria-label={`Remove size ${i + 1}`} onClick={() => removeSize(i)} className="shrink-0 px-1.5 py-1 text-slate-300 hover:text-red-600">
+                          ✕
+                        </button>
+                      )}
+                    </div>
+                  </td>
                 ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
+              <tr>
+                <td className={labelCls}>Thickness &amp; Length</td>
+                {data.production.flatMap((c, i) => [
+                  <td key={`t${i}`} className={cellCls}><UnitInput value={c.thickness} unit="MM" onChange={(v) => setProd(i, "thickness", v)} disabled={ro} /></td>,
+                  <td key={`l${i}`} className={cellCls}><UnitInput value={c.length} unit="M" onChange={(v) => setProd(i, "length", v)} disabled={ro} /></td>,
+                ])}
+              </tr>
+              <tr>
+                <td className={labelCls}>No. of Bundles &amp; Bars</td>
+                {data.production.flatMap((c, i) => [
+                  <td key={`bu${i}`} className={cellCls}><CellInput value={c.bundles} onChange={(v) => setProd(i, "bundles", v)} disabled={ro} mono /></td>,
+                  <td key={`ba${i}`} className={cellCls}><CellInput value={c.bars} onChange={(v) => setProd(i, "bars", v)} disabled={ro} mono /></td>,
+                ])}
+              </tr>
+              <tr>
+                <td className={labelCls}>Loose Bars</td>
+                {data.production.map((c, i) => (
+                  <td key={i} colSpan={2} className={cellCls}><CellInput value={c.looseBars} onChange={(v) => setProd(i, "looseBars", v)} disabled={ro} mono /></td>
+                ))}
+              </tr>
+              <tr>
+                <td className={labelCls}>RM Consumption (No. of Coils)</td>
+                {data.production.map((c, i) => (
+                  <td key={i} colSpan={2} className={cellCls}><CellInput value={c.coils} onChange={(v) => setProd(i, "coils", v)} disabled={ro} mono /></td>
+                ))}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        {!ro && sizeCount < MAX_SIZES && (
+          <button type="button" onClick={addSize} className="mt-2 w-full rounded-md border border-dashed border-slate-400 px-3 py-2 text-sm text-slate-600 hover:bg-slate-50 sm:w-auto sm:py-1.5 sm:text-xs">
+            + Add size
+          </button>
+        )}
+
+        {/* damage details — one column per size */}
+        <div className="mt-3 overflow-x-auto">
+          <table className={tableCls} style={wide ? { minWidth: 110 + sizeCount * 110 } : undefined}>
+            <colgroup>
+              <col style={{ width: `${labelPct}%` }} />
+              {data.damage.map((_, i) => <col key={i} />)}
+            </colgroup>
+            <thead>
+              <tr><th colSpan={1 + sizeCount} className={titleCls}>DAMAGE DETAILS</th></tr>
+            </thead>
+            <tbody>
+              {([
+                ["Welded Bars", "weldedBars"],
+                ["Scrap Bars", "scrapBars"],
+                ["Print Issue / Zn Issue", "printZnIssue"],
+                ["Black Patch / White Patch", "blackWhitePatch"],
+              ] as [string, keyof DamageColumn][]).map(([label, key]) => (
+                <tr key={key}>
+                  <td className={labelCls}>{label}</td>
+                  {data.damage.map((c, i) => (
+                    <td key={i} className={cellCls}><CellInput value={c[key]} onChange={(v) => setDamage(i, key, v)} disabled={ro} mono /></td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
 
         {/* delays — table on PC / print, cards on mobile */}
         <table className={`${tableCls} mt-3 hidden md:table print:table`}>
@@ -464,8 +499,8 @@ export function ProductionOrderForm({ record, canWrite, submitter }: Props) {
           <div>
             <div><b>Prepared By:</b> <i className="text-slate-600">Shift In Charge</i></div>
             <div className="mt-1 flex items-center gap-3">
-              <span className="w-16">Name</span>
-              <TextField value={data.preparedByName} onChange={(v) => set("preparedByName", v)} disabled={ro} />
+              <span className="w-16 shrink-0">Name</span>
+              <OptionPicker options={SHIFT_IN_CHARGE} value={data.preparedByName} onChange={(v) => set("preparedByName", v)} disabled={ro} />
             </div>
             <div className="mt-2 font-mono text-[10px] text-slate-500">Issue No: 01 &nbsp; Reviewed by: MD</div>
           </div>
@@ -482,6 +517,13 @@ export function ProductionOrderForm({ record, canWrite, submitter }: Props) {
           Report ID: {record ? `#${record.report_no}` : "(new)"} · Submitter: {record?.created_by_name ?? submitter} · Master Production Report R06
         </div>
       </div>
+
+      <ProductionOrderPrint
+        data={data}
+        totalDowntime={totalDowntime}
+        reportNo={record?.report_no ?? null}
+        submitter={record?.created_by_name ?? submitter}
+      />
     </div>
   );
 }
@@ -529,8 +571,27 @@ function CellInput({ value, onChange, disabled, mono, bold, placeholder }: {
       disabled={disabled}
       placeholder={disabled ? "" : placeholder}
       onChange={(e) => onChange(e.target.value)}
-      className={`w-full bg-transparent px-1 py-1 text-center outline-none focus:bg-slate-50 disabled:text-slate-900 ${mono ? "font-mono" : ""} ${bold ? "font-bold" : ""}`}
+      className={`w-full min-w-0 bg-transparent px-1 py-1 text-center outline-none focus:bg-slate-50 disabled:text-slate-900 ${mono ? "font-mono" : ""} ${bold ? "font-bold" : ""}`}
     />
+  );
+}
+
+/** Number box with a fixed unit after it: typing "2" shows "2 MM". Only digits and "." are kept. */
+function UnitInput({ value, unit, onChange, disabled }: {
+  value: string; unit: string; onChange: (v: string) => void; disabled?: boolean;
+}) {
+  return (
+    <label className="flex cursor-text items-center justify-center px-1 py-1 font-mono focus-within:bg-slate-50">
+      <input
+        value={value}
+        disabled={disabled}
+        inputMode="decimal"
+        onChange={(e) => onChange(numberOnly(e.target.value))}
+        style={{ width: `${Math.max(value.length, 1) + 0.5}ch` }}
+        className="min-w-0 bg-transparent text-right outline-none disabled:text-slate-900"
+      />
+      <span className={`ml-0.5 shrink-0 ${value ? "text-slate-900" : "text-slate-300"}`}>{unit}</span>
+    </label>
   );
 }
 

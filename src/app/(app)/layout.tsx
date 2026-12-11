@@ -28,7 +28,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         </div>
         <NavTabs tabs={tabs} />
       </header>
-      <main className="mx-auto w-full max-w-6xl flex-1 px-3 py-4 sm:px-4 sm:py-6">{children}</main>
+      <main className="mx-auto w-full max-w-6xl flex-1 px-3 py-4 sm:px-4 sm:py-6 print:max-w-none print:p-0">{children}</main>
     </div>
   );
 }

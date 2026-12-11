@@ -16,12 +16,16 @@ export const SHIFTS = ["Day", "Night"] as const;
 export const PRODUCTS = ["Pipe", "Bar"] as const;
 export const BLADE_TYPES = ["HSS", "TCT"] as const;
 export const SAW_LINES = ["PT4", "PT5", "PT6", "PT7"] as const;
+/** Shift In Charge people for "Prepared By" — edit this list to change the names. */
+export const SHIFT_IN_CHARGE = ["Rajuthan", "Kethesh Ram", "Parasuram"] as const;
+/** Max size columns in Production / Damage details (keeps the A4 print readable). */
+export const MAX_SIZES = 6;
 
 /** One size column of the Production Details table. */
 export interface ProductionColumn {
   sizeHeader: string;
-  thickness: string;
-  length: string;
+  thickness: string; // number only, shown with "MM"
+  length: string; // number only, shown with "M"
   bundles: string;
   bars: string;
   looseBars: string;
@@ -54,8 +58,8 @@ export interface ProductionOrderData {
   avgMillSpeed: string;
   shiftDuration: string;
   product: string;
-  production: [ProductionColumn, ProductionColumn];
-  damage: [DamageColumn, DamageColumn];
+  production: ProductionColumn[]; // one entry per size column
+  damage: DamageColumn[]; // same length as production
   delays: DelayRow[];
   totalDowntimeMin: number;
   saw: {
@@ -90,10 +94,10 @@ export interface ProductionOrderRecord extends ProductionOrderSummary {
   data: ProductionOrderData;
 }
 
-const emptyProdCol = (): ProductionColumn => ({
+export const emptyProdCol = (): ProductionColumn => ({
   sizeHeader: "", thickness: "", length: "", bundles: "", bars: "", looseBars: "", coils: "",
 });
-const emptyDamageCol = (): DamageColumn => ({
+export const emptyDamageCol = (): DamageColumn => ({
   weldedBars: "", scrapBars: "", printZnIssue: "", blackWhitePatch: "",
 });
 
@@ -122,3 +126,12 @@ export function emptyProductionOrder(): ProductionOrderData {
     checkedByName: "",
   };
 }
+
+/** Keep only digits and one decimal point: "2mm" → "2", "5.8 M" → "5.8". */
+export function numberOnly(v: string | null | undefined): string {
+  const cleaned = (v ?? "").replace(/[^0-9.]/g, "");
+  const [whole, ...rest] = cleaned.split(".");
+  return rest.length ? `${whole}.${rest.join("")}` : whole;
+}
+
+export const withUnit = (v: string, unit: string) => (v ? `${v}${unit}` : "");

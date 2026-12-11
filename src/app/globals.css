@@ -18,11 +18,10 @@ body {
 /* Comfortable tap targets and no grey flash on touch */
 button, a, select, input[type="time"], input[type="date"] { -webkit-tap-highlight-color: transparent; }
 
-/* Report sheet: hide app chrome and controls when printing */
+/* Printing: only the A4 print sheet (production-order-print.tsx) is shown */
 @media print {
   @page { size: A4; margin: 8mm; }
-  body { background: #fff; }
+  html, body { background: #fff !important; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .no-print { display: none !important; }
-  .print-sheet { box-shadow: none !important; border: none !important; margin: 0 !important; padding: 0 !important; max-width: none !important; }
-  select { appearance: none; -webkit-appearance: none; }
 }
