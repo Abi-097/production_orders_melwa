@@ -1,0 +1,124 @@
+export type FormType = "production_order" | "slitting_order";
+export type Access = "read" | "write" | null;
+
+export interface SessionUser {
+  id: string;
+  username: string;
+  full_name: string | null;
+  is_super: boolean;
+  is_active: boolean;
+  created_at: string;
+  permissions: Record<FormType, Access>;
+}
+
+export const MACHINE_LINES = ["T1", "T2", "T3", "T4", "T5", "C1", "C2", "PURLIN"] as const;
+export const SHIFTS = ["Day", "Night"] as const;
+export const PRODUCTS = ["Pipe", "Bar"] as const;
+export const BLADE_TYPES = ["HSS", "TCT"] as const;
+export const SAW_LINES = ["PT4", "PT5", "PT6", "PT7"] as const;
+
+/** One size column of the Production Details table. */
+export interface ProductionColumn {
+  sizeHeader: string;
+  thickness: string;
+  length: string;
+  bundles: string;
+  bars: string;
+  looseBars: string;
+  coils: string;
+}
+
+/** One size column of the Damage Details table. */
+export interface DamageColumn {
+  weldedBars: string;
+  scrapBars: string;
+  printZnIssue: string;
+  blackWhitePatch: string;
+}
+
+export interface DelayRow {
+  id: string;
+  from: string; // "HH:mm" (24h, from <input type="time">)
+  to: string;
+  department: string;
+  explanation: string;
+}
+
+export interface ProductionOrderData {
+  date: string; // YYYY-MM-DD
+  productionLine: string;
+  operator: string;
+  operationalTime: string;
+  size: string;
+  shift: string;
+  avgMillSpeed: string;
+  shiftDuration: string;
+  product: string;
+  production: [ProductionColumn, ProductionColumn];
+  damage: [DamageColumn, DamageColumn];
+  delays: DelayRow[];
+  totalDowntimeMin: number;
+  saw: {
+    bladeType: string;
+    sawLine: string;
+    serialNumber: string;
+    totalCuts: string;
+    totalWeightMt: string;
+  };
+  remarks: string;
+  preparedByName: string;
+  checkedByName: string;
+}
+
+export interface ProductionOrderSummary {
+  id: string;
+  report_no: number;
+  report_date: string | null;
+  production_line: string | null;
+  shift: string | null;
+  product: string | null;
+  operator: string | null;
+  size: string | null;
+  total_downtime_min: number;
+  created_by_name: string | null;
+  created_at: string;
+  updated_by_name: string | null;
+  updated_at: string;
+}
+
+export interface ProductionOrderRecord extends ProductionOrderSummary {
+  data: ProductionOrderData;
+}
+
+const emptyProdCol = (): ProductionColumn => ({
+  sizeHeader: "", thickness: "", length: "", bundles: "", bars: "", looseBars: "", coils: "",
+});
+const emptyDamageCol = (): DamageColumn => ({
+  weldedBars: "", scrapBars: "", printZnIssue: "", blackWhitePatch: "",
+});
+
+export function newDelayRow(): DelayRow {
+  return { id: Math.random().toString(36).slice(2, 10), from: "", to: "", department: "", explanation: "" };
+}
+
+export function emptyProductionOrder(): ProductionOrderData {
+  return {
+    date: new Date().toISOString().slice(0, 10),
+    productionLine: "",
+    operator: "",
+    operationalTime: "",
+    size: "",
+    shift: "",
+    avgMillSpeed: "",
+    shiftDuration: "",
+    product: "",
+    production: [emptyProdCol(), emptyProdCol()],
+    damage: [emptyDamageCol(), emptyDamageCol()],
+    delays: [newDelayRow(), newDelayRow(), newDelayRow(), newDelayRow()],
+    totalDowntimeMin: 0,
+    saw: { bladeType: "", sawLine: "", serialNumber: "", totalCuts: "", totalWeightMt: "" },
+    remarks: "",
+    preparedByName: "",
+    checkedByName: "",
+  };
+}
